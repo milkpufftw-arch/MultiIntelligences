@@ -1,5 +1,7 @@
-import React, { useState, useMemo } from 'react';
-import { Brain, ArrowRight, CheckCircle2, Users, Sparkles, BookOpen, Calculator, Layout, Activity, Music, HeartHandshake, User, Leaf, Globe, RotateCcw, Download } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { Brain, ArrowRight, CheckCircle2, Users, Sparkles, BookOpen, Calculator, Layout, Activity, Music, HeartHandshake, User, Leaf, Globe, RotateCcw, Download, ChevronLeft, Loader2 } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 
 // --- 資料定義 ---
 // 已全面替換為 K-pop 潮流高對比霓虹色系
@@ -81,6 +83,8 @@ export default function App() {
   const [currentQIndex, setCurrentQIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({}); // { questionId: score }
   const [shuffledQuestions, setShuffledQuestions] = useState(questions); // 新增：儲存洗牌後的題目庫
+  const [isDownloading, setIsDownloading] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   // 預先計算光束的隨機參數，避免畫面因重新渲染而閃爍
   const beams = useMemo(() => [...Array(15)].map(() => ({
@@ -109,6 +113,56 @@ export default function App() {
       setTimeout(() => setCurrentQIndex(currentQIndex + 1), 300);
     } else {
       setTimeout(() => setView('result'), 300);
+    }
+  };
+
+  const handlePrevious = () => {
+    if (currentQIndex > 0) {
+      setCurrentQIndex(currentQIndex - 1);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!resultRef.current) return;
+    
+    setIsDownloading(true);
+    try {
+      // 隱藏不列印的元素
+      const noPrintElements = resultRef.current.querySelectorAll('.no-print');
+      noPrintElements.forEach(el => (el as HTMLElement).style.display = 'none');
+
+      const canvas = await html2canvas(resultRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#0D0514', // 保持背景深色
+        logging: false,
+        windowWidth: resultRef.current.scrollWidth,
+        windowHeight: resultRef.current.scrollHeight
+      });
+
+      // 恢復顯示
+      noPrintElements.forEach(el => (el as HTMLElement).style.display = '');
+
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+
+      // 如果內容太長，自動調整 PDF 高度或分頁 (這裡簡單處理為單頁長圖)
+      if (pdfHeight > pdf.internal.pageSize.getHeight()) {
+        const longPdf = new jsPDF('p', 'mm', [pdfWidth, pdfHeight]);
+        longPdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        longPdf.save('多元智能天賦測驗結果.pdf');
+      } else {
+        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        pdf.save('多元智能天賦測驗結果.pdf');
+      }
+    } catch (error) {
+      console.error('PDF generation failed:', error);
+      // 備援方案：嘗試開啟新視窗列印
+      alert('PDF 產生失敗，請嘗試在右上角「新分頁開啟」後再試一次。');
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -183,8 +237,20 @@ export default function App() {
       <div className="max-w-2xl mx-auto p-6 md:p-10 glass-panel rounded-3xl mt-4 md:mt-10">
         {/* 進度條 */}
         <div className="mb-10">
-          <div className="flex justify-between text-sm text-white/60 mb-3 font-medium tracking-wider">
-            <span>探索進度</span>
+          <div className="flex justify-between items-center text-sm text-white/60 mb-3 font-medium tracking-wider">
+            <div className="flex items-center">
+              {currentQIndex > 0 && (
+                <button 
+                  onClick={handlePrevious}
+                  className="mr-3 p-1 rounded-full hover:bg-white/10 text-[#00F0FF] transition-colors flex items-center"
+                  title="上一步"
+                >
+                  <ChevronLeft size={20} />
+                  <span className="ml-1 hidden sm:inline">上一步</span>
+                </button>
+              )}
+              <span>探索進度</span>
+            </div>
             <span className="text-[#00F0FF] drop-shadow-[0_0_5px_rgba(0,240,255,0.8)]">{currentQIndex + 1} / {shuffledQuestions.length}</span>
           </div>
           <div className="w-full bg-black/40 rounded-full h-2.5 border border-white/5 shadow-inner">
@@ -231,7 +297,7 @@ export default function App() {
     const topStrengths = results?.slice(0, 3) || [];
 
     return (
-      <div className="max-w-4xl mx-auto mt-2 space-y-8 pb-12">
+      <div ref={resultRef} className="max-w-4xl mx-auto mt-2 space-y-8 pb-12 p-4">
         {/* Header */}
         <div className="text-center p-8 glass-panel bg-gradient-to-br from-[#8A2BE2]/40 to-[#FF007A]/20 border border-[#FF007A]/30 rounded-3xl shadow-[0_0_30px_rgba(255,0,122,0.2)]">
           <Sparkles className="w-16 h-16 mx-auto mb-4 text-[#00F0FF] filter drop-shadow-[0_0_15px_rgba(0,240,255,0.8)]" />
@@ -340,11 +406,16 @@ export default function App() {
               重新測量
             </button>
             <button 
-              onClick={() => window.print()}
-              className="w-full sm:w-auto flex items-center justify-center px-8 py-3 rounded-full bg-gradient-to-r from-[#FF007A] to-[#8A2BE2] text-white font-bold hover:shadow-[0_0_20px_rgba(255,0,122,0.6)] transition-all duration-300 scale-100 hover:scale-105"
+              onClick={handleDownload}
+              disabled={isDownloading}
+              className="w-full sm:w-auto flex items-center justify-center px-8 py-3 rounded-full bg-gradient-to-r from-[#FF007A] to-[#8A2BE2] text-white font-bold hover:shadow-[0_0_20px_rgba(255,0,122,0.6)] transition-all duration-300 scale-100 hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Download className="w-5 h-5 mr-2" />
-              另存結果 (PDF)
+              {isDownloading ? (
+                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+              ) : (
+                <Download className="w-5 h-5 mr-2" />
+              )}
+              {isDownloading ? '正在產生 PDF...' : '另存結果 (PDF)'}
             </button>
           </div>
         </div>
